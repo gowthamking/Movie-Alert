@@ -616,32 +616,29 @@ def _extract_avengers_format_matches(payload, requested_date, movie_name, desire
 
 
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
-NORMAL_CHECK_TIMES = [(0, 0), (8, 0), (9, 0), (12, 0), (15, 0), (18, 0), (21, 0), (23, 30)]
-HOURLY_START = date(2026, 12, 10)
+CHECK_INTERVAL_MINUTES = 5
+MONITOR_START = date(2026, 12, 4)
 MONITOR_END = date(2026, 12, 17)
-SLOT_GRACE_MINUTES = 29
+# GitHub Actions needs time to start after cron-job.org dispatches the workflow.
+# Accept a slot for until the next five-minute boundary.
+SLOT_GRACE_MINUTES = 5
 
 
 def get_due_schedule_slot(now=None):
-    """Return the scheduled IST slot due now, allowing for workflow startup delay."""
+    """Return the current five-minute IST slot, through Dec 17 inclusive."""
     now = now or datetime.now(INDIA_TZ)
     if now.tzinfo is None:
         now = now.replace(tzinfo=INDIA_TZ)
     else:
         now = now.astimezone(INDIA_TZ)
 
-    if now.date() < date(2026, 11, 20) or now.date() > MONITOR_END:
+    if now.date() < MONITOR_START or now.date() > MONITOR_END:
         return None
 
-    if now.date() >= HOURLY_START:
-        slots = [(hour, 0) for hour in range(24)]
-    else:
-        slots = NORMAL_CHECK_TIMES
-
-    for hour, minute in slots:
-        slot = datetime.combine(now.date(), dt_time(hour, minute), tzinfo=INDIA_TZ)
-        if slot <= now < slot + timedelta(minutes=SLOT_GRACE_MINUTES):
-            return slot.strftime("%Y-%m-%dT%H:%M%z")
+    slot_minute = (now.minute // CHECK_INTERVAL_MINUTES) * CHECK_INTERVAL_MINUTES
+    slot = now.replace(minute=slot_minute, second=0, microsecond=0)
+    if slot <= now < slot + timedelta(minutes=SLOT_GRACE_MINUTES):
+        return slot.strftime("%Y-%m-%dT%H:%M%z")
     return None
 
 def run_avengers_multi_venue(cfg, state):
@@ -761,7 +758,7 @@ def main():
                 print(f"Scheduled slot {due_slot} was already processed; no duplicate API requests made.")
                 return 0
             state["last_scheduled_slot"] = due_slot
-            print(f"Scheduled check slot: {due_slot} (IST)")
+            print(f"Scheduled check slot: {due_slot} (IST; every {CHECK_INTERVAL_MINUTES} minutes)")
         else:
             print("FORCE_CHECK enabled: running a booking check outside the normal schedule.")
         return run_avengers_multi_venue(cfg, state)
